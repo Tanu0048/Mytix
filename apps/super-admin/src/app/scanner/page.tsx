@@ -104,6 +104,47 @@ function saveOfflineQueue(eventId: string, queue: any[]) {
   }
 }
 
+/**
+ * Safely purges offline manifests for events that are no longer accessible or active,
+ * provided any queued scans for that event have already been 100% synced.
+ */
+function cleanupStaleManifests(accessibleEvents: { id: string }[]) {
+  if (typeof window === "undefined" || !window.localStorage) return;
+
+  try {
+    const accessibleIds = new Set(accessibleEvents.map((e) => e.id));
+    const keysToRemove: string[] = [];
+
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith("mytix_manifest_")) {
+        const eventId = key.replace("mytix_manifest_", "");
+
+        // If event is no longer in active/accessible list
+        if (!accessibleIds.has(eventId)) {
+          // Safety check: ensure offline queue is completely empty before deleting manifest
+          const pendingQueue = getOfflineQueue(eventId);
+          if (pendingQueue.length === 0) {
+            keysToRemove.push(key);
+            keysToRemove.push(`mytix_offline_queue_${eventId}`);
+          }
+        }
+      }
+    }
+
+    // Safely remove after iteration to avoid index skipping
+    keysToRemove.forEach((key) => {
+      localStorage.removeItem(key);
+    });
+
+    if (keysToRemove.length > 0) {
+      console.log(`[MYTIX Scanner] Purged ${keysToRemove.length / 2} stale event manifest(s) from localStorage.`);
+    }
+  } catch (err) {
+    console.warn("Stale manifest cleanup error:", err);
+  }
+}
+
 /** Stable per-device identifier so scan logs can tell gate devices apart. */
 function getDeviceId(): string {
   const KEY = "mytix-scanner-device-id";
@@ -233,6 +274,7 @@ export default function MobileScannerPage() {
       const res = await api.get("/scan/events");
       if (res.data?.data && res.data.data.length > 0) {
         setEvents(res.data.data);
+        cleanupStaleManifests(res.data.data);
         const initialId = user?.assignedEvent?.id || res.data.data[0].id;
         setSelectedEventId(initialId);
         loadStats(initialId);
