@@ -4,6 +4,7 @@ import { logger } from "../../lib/logger.js";
 import { renderWelcomeEmail } from "./templates/welcome.js";
 import { renderOrderConfirmationEmail } from "./templates/orderConfirmation.js";
 import { renderPasswordResetEmail } from "./templates/passwordReset.js";
+import { renderPasswordChangedEmail } from "./templates/passwordChanged.js";
 import { renderEventCancellationEmail } from "./templates/eventCancellation.js";
 
 
@@ -60,6 +61,16 @@ export async function sendOrderConfirmationNotification(orderDetails) {
 
 export async function sendPasswordResetNotification({ email, name, resetUrl, expirationMinutes }) {
   const template = renderPasswordResetEmail({ name, resetUrl, expirationMinutes });
+  return sendEmail({
+    to: email,
+    subject: template.subject,
+    html: template.html,
+    text: template.text
+  });
+}
+
+export async function sendPasswordChangedNotification({ email, name }) {
+  const template = renderPasswordChangedEmail({ name });
   return sendEmail({
     to: email,
     subject: template.subject,

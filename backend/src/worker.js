@@ -1,8 +1,13 @@
-import "./config/env.js";
-import { getBoss } from "./lib/pgboss.js";
+import { env } from "./config/env.js";
+import { getBoss, ensureQueue } from "./lib/pgboss.js";
 import { logger } from "./lib/logger.js";
 import { prisma } from "./lib/prisma.js";
 import { releaseHoldIfActive, sweepExpiredHolds } from "./modules/holds/hold.service.js";
+import {
+  sendWelcomeNotification,
+  sendPasswordResetNotification,
+  sendPasswordChangedNotification
+} from "./modules/notifications/email.service.js";
 
 let isWorkerRunning = false;
 
@@ -14,6 +19,18 @@ export async function startWorker() {
 
   const boss = getBoss();
   await boss.start();
+
+  // Ensure all pg-boss v10 queues/partitions exist sequentially to avoid DDL lock contention
+  for (const queueName of [
+    "hold.release",
+    "hold.sweep",
+    "payment.reconcile",
+    "event.refund.batch",
+    "ticket.generate",
+    "email.send"
+  ]) {
+    await ensureQueue(queueName);
+  }
 
   logger.info("pg-boss background worker started successfully");
 
@@ -87,8 +104,43 @@ export async function startWorker() {
     }
   });
 
+  // Worker consumer for asynchronous auth & account notification emails
+  await boss.work("email.send", async (jobs) => {
+    const jobList = Array.isArray(jobs) ? jobs : [jobs];
+    for (const job of jobList) {
+      const { type, recipientEmail, recipientName, resetToken, exploreUrl, resetUrl } = job.data || {};
+      logger.info("Executing email.send background job", { type, recipientEmail });
+      try {
+        if (type === "WELCOME") {
+          await sendWelcomeNotification({
+            email: recipientEmail,
+            name: recipientName,
+            exploreUrl: exploreUrl || `${env.FRONTEND_URL}/events`
+          });
+        } else if (type === "PASSWORD_RESET") {
+          await sendPasswordResetNotification({
+            email: recipientEmail,
+            name: recipientName,
+            resetUrl: resetUrl || `${env.FRONTEND_URL}/auth?mode=reset&token=${encodeURIComponent(resetToken || "")}`,
+            expirationMinutes: env.PASSWORD_RESET_EXPIRATION_MINUTES
+          });
+        } else if (type === "PASSWORD_CHANGED") {
+          await sendPasswordChangedNotification({
+            email: recipientEmail,
+            name: recipientName
+          });
+        } else {
+          logger.warn("Unknown email.send job type, skipping", { type, jobId: job.id });
+        }
+      } catch (err) {
+        logger.error("Error executing email.send job", { type, recipientEmail, error: err.message });
+        throw err; // Trigger pg-boss retry policy for transient email failures
+      }
+    }
+  });
+
   isWorkerRunning = true;
-  logger.info("Registered hold, payment, and ticket worker consumers and cron schedules");
+  logger.info("Registered hold, payment, ticket, and email worker consumers and cron schedules");
 }
 
 export async function stopWorker() {
