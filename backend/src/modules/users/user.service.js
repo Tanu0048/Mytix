@@ -1,5 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import { pgboss } from "../../lib/pgboss.js";
+import { logger } from "../../lib/logger.js";
 import { hashPassword, verifyPassword } from "../auth/password.service.js";
 import { createRefreshToken, generateAccessToken } from "../auth/token.service.js";
 import { AppError } from "../../utils/errors.js";
@@ -100,7 +101,7 @@ export async function changeUserPassword(userId, currentPassword, newPassword) {
     type: "PASSWORD_CHANGED",
     recipientEmail: user.email,
     recipientName: user.name
-  }).catch(() => {});
+  }).catch((err) => logger.warn("Failed to enqueue password changed email job", { email: user.email, error: err.message }));
 
   return { message: "Password updated successfully.", newRefreshToken };
 }

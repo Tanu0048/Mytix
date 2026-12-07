@@ -3,6 +3,7 @@ import { logger } from "./logger.js";
 
 let bossInstance = null;
 let startPromise = null;
+const queuePromises = new Map();
 
 export function getBoss() {
   if (!bossInstance) {
@@ -28,9 +29,27 @@ export async function ensureBossStarted() {
   return boss;
 }
 
+/**
+ * Ensures a pg-boss v10 queue partition exists before sending or consuming jobs.
+ */
+export async function ensureQueue(name) {
+  if (!queuePromises.has(name)) {
+    const promise = (async () => {
+      const boss = await ensureBossStarted();
+      await boss.createQueue(name);
+    })().catch((err) => {
+      queuePromises.delete(name);
+      throw err;
+    });
+    queuePromises.set(name, promise);
+  }
+  return queuePromises.get(name);
+}
+
 export const pgboss = {
   async send(name, data, options) {
     const boss = await ensureBossStarted();
+    await ensureQueue(name);
     return boss.send(name, data, options);
   }
 };

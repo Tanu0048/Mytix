@@ -1,5 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import { pgboss } from "../../lib/pgboss.js";
+import { logger } from "../../lib/logger.js";
 import { hashPassword, verifyPassword, generateSecureToken, hashToken } from "./password.service.js";
 import { generateAccessToken, createRefreshToken, rotateRefreshToken, revokeAllUserTokens } from "./token.service.js";
 import { authenticateWithGoogle } from "./googleAuth.service.js";
@@ -35,7 +36,7 @@ export async function registerUser({ email, name, password, phone, isMobile = fa
     type: "WELCOME",
     recipientEmail: user.email,
     recipientName: user.name
-  }).catch(() => {});
+  }).catch((err) => logger.warn("Failed to enqueue welcome email job", { email: user.email, error: err.message }));
 
   return { user, accessToken, refreshToken };
 }
@@ -133,7 +134,7 @@ export async function loginWithGoogle({ idToken, isMobile = false }) {
       type: "WELCOME",
       recipientEmail: user.email,
       recipientName: user.name
-    }).catch(() => {});
+    }).catch((err) => logger.warn("Failed to enqueue Google welcome email job", { email: user.email, error: err.message }));
   }
 
   return { user, accessToken, refreshToken };
@@ -194,7 +195,7 @@ export async function requestPasswordReset(email) {
     recipientEmail: user.email,
     recipientName: user.name,
     resetToken: rawResetToken
-  }).catch(() => {});
+  }).catch((err) => logger.warn("Failed to enqueue password reset email job", { email: user.email, error: err.message }));
 
   return { message: "If an account with that email exists, a password reset link has been sent." };
 }
@@ -246,7 +247,7 @@ export async function executePasswordReset(rawToken, newPassword) {
     type: "PASSWORD_CHANGED",
     recipientEmail: resetRecord.user.email,
     recipientName: resetRecord.user.name
-  }).catch(() => {});
+  }).catch((err) => logger.warn("Failed to enqueue password changed email job", { email: resetRecord.user.email, error: err.message }));
 
   return { message: "Password has been successfully reset. Please log in with your new password." };
 }
