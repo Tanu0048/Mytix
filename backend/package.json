@@ -9,6 +9,7 @@
     "dev:worker": "nodemon src/worker.js",
     "start:api": "node src/server.js",
     "start:worker": "node src/worker.js",
+    "build": "prisma migrate deploy && prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:generate": "prisma generate",
